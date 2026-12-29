@@ -1,0 +1,74 @@
+name: Build Android debug APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Install npm dependencies
+        run: npm ci
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+      - name: Restore Gradle wrapper if missing
+        if: ${{ !hashFiles('android/gradle/wrapper/gradle-wrapper.jar') }}
+        working-directory: android
+        run: gradle wrapper --gradle-version 8.2.1
+      - name: Generate placeholder Android images if missing
+        run: |
+          python3 - <<'PY'
+          import os
+          import struct
+          import zlib
+
+          def png(path, size, color):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              row = b"\x00" + bytes(color) * size
+              raw = row * size
+              def chunk(kind, data):
+                  return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+              data = b"\x89PNG\r\n\x1a\n"
+              data += chunk(b"IHDR", struct.pack(">2I5B", size, size, 8, 2, 0, 0, 0))
+              data += chunk(b"IDAT", zlib.compress(raw))
+              data += chunk(b"IEND", b"")
+              with open(path, "wb") as image:
+                  image.write(data)
+
+          for density, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+              icon = f"android/app/src/main/res/mipmap-{density}/ic_launcher.png"
+              if not os.path.exists(icon):
+                  png(icon, size, (20, 91, 73))
+          splash = "android/app/src/main/res/drawable/splash.png"
+          if not os.path.exists(splash):
+              png(splash, 512, (20, 91, 73))
+          PY
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: flat-finder-france-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

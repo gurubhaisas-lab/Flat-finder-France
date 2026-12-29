@@ -1,0 +1,8 @@
+{
+  "appId": "fr.flatfinder.app",
+  "appName": "Flat Finder France",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
